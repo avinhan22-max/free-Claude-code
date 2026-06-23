@@ -266,6 +266,46 @@ def test_convert_assistant_top_level_reasoning_content_is_preserved():
     ]
 
 
+def test_convert_assistant_empty_reasoning_content_is_preserved():
+    messages = [
+        MockMessage(
+            "assistant",
+            "",
+            reasoning_content="",
+        )
+    ]
+    result = AnthropicToOpenAIConverter.convert_messages(
+        messages, reasoning_replay=ReasoningReplayMode.REASONING_CONTENT
+    )
+
+    assert result == [
+        {
+            "role": "assistant",
+            "content": "",
+            "reasoning_content": "",
+        }
+    ]
+
+
+def test_convert_assistant_tool_call_empty_reasoning_content_is_preserved():
+    content = [
+        MockBlock(
+            type="tool_use",
+            id="call_empty_reasoning",
+            name="search",
+            input={"query": "python"},
+        ),
+    ]
+    messages = [MockMessage("assistant", content, reasoning_content="")]
+    result = AnthropicToOpenAIConverter.convert_messages(
+        messages, reasoning_replay=ReasoningReplayMode.REASONING_CONTENT
+    )
+
+    assert result[0]["content"] == ""
+    assert result[0]["reasoning_content"] == ""
+    assert result[0]["tool_calls"][0]["id"] == "call_empty_reasoning"
+
+
 def test_convert_assistant_thinking_tool_use_replays_top_level_reasoning():
     content = [
         MockBlock(type="thinking", thinking="I should call the tool."),
@@ -629,6 +669,28 @@ def test_convert_assistant_text_after_tool_use_inserts_after_tool_results():
     assert result[0]["role"] == "assistant" and "tool_calls" in result[0]
     assert result[1]["role"] == "tool" and result[1]["tool_call_id"] == "call_z"
     assert result[2] == {"role": "assistant", "content": "Post-tool commentary"}
+
+
+def test_pending_tool_result_user_text_is_delayed_until_after_tool_messages():
+    messages = [
+        MockMessage(
+            "assistant",
+            [MockBlock(type="tool_use", id="call_z", name="Read", input={})],
+        ),
+        MockMessage(
+            "user",
+            [
+                MockBlock(type="text", text="Tool output follows:"),
+                MockBlock(type="tool_result", tool_use_id="call_z", content="file"),
+            ],
+        ),
+    ]
+
+    result = AnthropicToOpenAIConverter.convert_messages(messages)
+
+    assert result[0]["role"] == "assistant" and "tool_calls" in result[0]
+    assert result[1] == {"role": "tool", "tool_call_id": "call_z", "content": "file"}
+    assert result[2] == {"role": "user", "content": "Tool output follows:"}
 
 
 def test_openai_build_accepts_declared_native_top_level_hints() -> None:
